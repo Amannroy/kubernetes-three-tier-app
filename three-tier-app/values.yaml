@@ -1,0 +1,94 @@
+# Default settings for the three-tier-app chart.
+# Override any of them with --set key=value or -f my-values.yaml.
+
+nameOverride: ""
+fullnameOverride: ""
+
+# ---------------------------------------------------------------------------
+# Data tier: PostgreSQL (StatefulSet + PersistentVolumeClaim)
+# ---------------------------------------------------------------------------
+database:
+  image:
+    repository: postgres          # official image on Docker Hub
+    tag: "16.16-alpine"
+    pullPolicy: IfNotPresent
+  port: 5432
+  name: appdb                     # database created on first start
+  username: appuser
+  # Leave empty: a random 24-character password is generated on first install,
+  # stored in the Secret, and reused on every upgrade. Never put a real
+  # password in this file.
+  password: ""
+  persistence:
+    size: 1Gi
+    # No storageClassName is set, so the cluster's DEFAULT StorageClass is used.
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+# ---------------------------------------------------------------------------
+# Application tier: PostgREST (turns PostgreSQL tables into a REST API)
+# ---------------------------------------------------------------------------
+backend:
+  image:
+    repository: postgrest/postgrest   # official PostgREST image
+    tag: "v16.8"
+    pullPolicy: IfNotPresent
+  replicas: 2
+  port: 3000            # REST API
+  adminPort: 3001       # health endpoints: /live (liveness) and /ready (readiness)
+  apiSchema: api        # only tables in this schema are exposed
+  anonRole: web_anon    # database role used for anonymous (read-only) requests
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
+
+# ---------------------------------------------------------------------------
+# Presentation tier: nginx serving a static page
+# ---------------------------------------------------------------------------
+frontend:
+  image:
+    repository: nginx             # official image on Docker Hub
+    tag: "1.30-alpine"
+    pullPolicy: IfNotPresent
+  replicas: 2
+  port: 80
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+
+# ---------------------------------------------------------------------------
+# Ingress: /api -> backend, / -> frontend
+# ---------------------------------------------------------------------------
+ingress:
+  enabled: true
+  className: traefik    # requires the Traefik ingress controller
+  host: ""              # empty = answer on any hostname (e.g. localhost)
+  # The backend serves its API at "/messages", not "/api/messages". Traefik
+  # removes the "/api" prefix before forwarding. This needs Traefik's
+  # Middleware CRD, which is installed together with Traefik.
+  stripApiPrefix: true
+
+# ---------------------------------------------------------------------------
+# NetworkPolicy: only pods labelled role=backend may reach PostgreSQL on 5432
+# ---------------------------------------------------------------------------
+networkPolicy:
+  enabled: true
+
+# Image used by `helm test` to call the application from inside the cluster
+test:
+  image:
+    repository: busybox
+    tag: "1.37"

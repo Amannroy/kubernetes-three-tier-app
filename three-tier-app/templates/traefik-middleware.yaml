@@ -1,0 +1,20 @@
+{{- /*
+Traefik "strip prefix" rule: removes "/api" from the request path before it
+reaches the backend (/api/messages -> /messages). It is used by the Ingress
+through the traefik.ingress.kubernetes.io/router.middlewares annotation.
+Requires Traefik's Middleware custom resource (installed with Traefik); if
+Traefik is missing, `helm install` stops with a clear "no matches for kind
+Middleware" error instead of deploying a broken /api route.
+*/ -}}
+{{- if and .Values.ingress.enabled .Values.ingress.stripApiPrefix -}}
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ include "three-tier-app.stripApiMiddlewareName" . }}
+  labels:
+    {{- include "three-tier-app.commonLabels" . | nindent 4 }}
+spec:
+  stripPrefix:
+    prefixes:
+      - /api
+{{- end }}

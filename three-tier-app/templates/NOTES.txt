@@ -1,0 +1,18 @@
+Three-tier app "{{ .Release.Name }}" installed in namespace "{{ .Release.Namespace }}".
+
+1. Watch the pods until all are Running and READY:
+     kubectl get pods -n {{ .Release.Namespace }} -w
+
+2. Run the built-in test (frontend page + backend reading from PostgreSQL):
+     helm test {{ .Release.Name }} -n {{ .Release.Namespace }}
+
+{{- if .Values.ingress.enabled }}
+
+3. Open the app through the Ingress (Traefik). In a separate terminal:
+     kubectl port-forward -n traefik svc/traefik 8080:80
+   Then open http://localhost:8080/{{ if .Values.ingress.host }} (send Host: {{ .Values.ingress.host }}){{ end }}
+   and check the API:  curl http://localhost:8080/api/messages
+{{- end }}
+
+Database credentials are in the Secret "{{ include "three-tier-app.secretName" . }}".
+Note: `helm uninstall` keeps that Secret and the database volume (PVC) on purpose.

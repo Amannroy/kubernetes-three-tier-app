@@ -1,0 +1,20 @@
+{{- /*
+Stable in-cluster address for the REST API: <release>-backend:3000.
+Only the API port is exposed; the health (admin) port is used by the
+kubelet's probes directly and is not part of the Service.
+*/ -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "three-tier-app.backendName" . }}
+  labels:
+    {{- include "three-tier-app.labels" (dict "ctx" . "role" "backend") | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "three-tier-app.selectorLabels" (dict "ctx" . "role" "backend") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.backend.port }}
+      targetPort: http
+      protocol: TCP

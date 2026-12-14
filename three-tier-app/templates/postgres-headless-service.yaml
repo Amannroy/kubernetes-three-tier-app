@@ -1,0 +1,27 @@
+{{- /*
+Headless Service for the PostgreSQL StatefulSet (clusterIP: None).
+
+A StatefulSet's spec.serviceName should name a headless Service: it gives each
+database pod its own stable DNS name, e.g.
+  three-tier-app-postgres-0.three-tier-app-postgres-headless.<namespace>.svc
+
+Applications do NOT use this Service. The backend connects through the normal
+ClusterIP Service "<release>-postgres" on port 5432 (postgres-service.yaml).
+The NetworkPolicy protects the database pod itself, so it applies to traffic
+through either Service.
+*/ -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "three-tier-app.databaseName" . }}-headless
+  labels:
+    {{- include "three-tier-app.labels" (dict "ctx" . "role" "database") | nindent 4 }}
+spec:
+  clusterIP: None
+  selector:
+    {{- include "three-tier-app.selectorLabels" (dict "ctx" . "role" "database") | nindent 4 }}
+  ports:
+    - name: postgres
+      port: {{ .Values.database.port }}
+      targetPort: postgres
+      protocol: TCP

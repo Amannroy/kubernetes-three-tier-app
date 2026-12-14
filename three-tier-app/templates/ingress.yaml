@@ -1,0 +1,44 @@
+{{- /*
+Ingress: the single entry point from outside the cluster.
+  /api (and /api/...) -> backend Service
+  /    (everything else) -> frontend Service
+With stripApiPrefix, Traefik removes "/api" before forwarding, so
+/api/messages reaches the backend as /messages.
+*/ -}}
+{{- if .Values.ingress.enabled -}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "three-tier-app.fullname" . }}
+  labels:
+    {{- include "three-tier-app.commonLabels" . | nindent 4 }}
+  {{- if .Values.ingress.stripApiPrefix }}
+  annotations:
+    # Format: <namespace>-<middleware name>@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: {{ printf "%s-%s@kubernetescrd" .Release.Namespace (include "three-tier-app.stripApiMiddlewareName" .) }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  rules:
+    - http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "three-tier-app.backendName" . }}
+                port:
+                  number: {{ .Values.backend.port }}
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "three-tier-app.frontendName" . }}
+                port:
+                  number: {{ .Values.frontend.port }}
+      {{- with .Values.ingress.host }}
+      host: {{ . | quote }}
+      {{- end }}
+{{- end }}

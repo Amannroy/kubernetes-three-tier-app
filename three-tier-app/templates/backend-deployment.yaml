@@ -1,0 +1,94 @@
+{{- /*
+Backend: PostgREST, which turns tables in the "api" schema into a REST API
+(table api.messages -> GET /messages).
+
+It connects to PostgreSQL with the standard PostgreSQL client settings
+(PGHOST, PGPORT, PGDATABASE, PGUSER, PGPASSWORD): the host is the database
+Service name and the credentials come from the Secret.
+
+The pods carry the label "role: backend", which is the ONLY label the
+NetworkPolicy lets through to PostgreSQL.
+*/ -}}
+{{- $secretName := include "three-tier-app.secretName" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "three-tier-app.backendName" . }}
+  labels:
+    {{- include "three-tier-app.labels" (dict "ctx" . "role" "backend") | nindent 4 }}
+spec:
+  replicas: {{ .Values.backend.replicas }}
+  selector:
+    matchLabels:
+      {{- include "three-tier-app.selectorLabels" (dict "ctx" . "role" "backend") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "three-tier-app.labels" (dict "ctx" . "role" "backend") | nindent 8 }}
+    spec:
+      containers:
+        - name: postgrest
+          image: "{{ .Values.backend.image.repository }}:{{ .Values.backend.image.tag }}"
+          imagePullPolicy: {{ .Values.backend.image.pullPolicy }}
+          securityContext:
+            runAsNonRoot: true          # the image runs as user 1000
+            allowPrivilegeEscalation: false
+          ports:
+            - name: http
+              containerPort: {{ .Values.backend.port }}
+              protocol: TCP
+            - name: admin
+              containerPort: {{ .Values.backend.adminPort }}
+              protocol: TCP
+          env:
+            # --- Database connection: Service name + Secret ---
+            - name: PGHOST
+              value: {{ include "three-tier-app.databaseName" . | quote }}
+            - name: PGPORT
+              value: {{ .Values.database.port | quote }}
+            - name: PGDATABASE
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: database
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: username
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: password
+            # --- PostgREST settings ---
+            - name: PGRST_DB_SCHEMAS
+              value: {{ .Values.backend.apiSchema | quote }}
+            - name: PGRST_DB_ANON_ROLE
+              value: {{ .Values.backend.anonRole | quote }}
+            - name: PGRST_SERVER_PORT
+              value: {{ .Values.backend.port | quote }}
+            - name: PGRST_ADMIN_SERVER_PORT
+              value: {{ .Values.backend.adminPort | quote }}
+          # Ready = PostgREST can reach the database (503 otherwise).
+          # While not ready, the Service sends it no traffic.
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: admin
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          # Alive = the PostgREST process itself works. It does NOT depend on
+          # the database, so a database outage does not restart the backend.
+          livenessProbe:
+            httpGet:
+              path: /live
+              port: admin
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.backend.resources | nindent 12 }}

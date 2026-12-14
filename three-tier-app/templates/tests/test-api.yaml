@@ -1,0 +1,41 @@
+{{- /*
+`helm test three-tier-app -n <namespace>` runs this pod once. It checks, from
+inside the cluster, that:
+  1. the frontend Service returns the web page, and
+  2. the backend Service returns the message stored in PostgreSQL
+     (which proves backend -> database works).
+*/ -}}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "three-tier-app.fullname" . }}-test-api
+  labels:
+    {{- include "three-tier-app.commonLabels" . | nindent 4 }}
+    role: test
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  containers:
+    - name: check
+      image: "{{ .Values.test.image.repository }}:{{ .Values.test.image.tag }}"
+      command:
+        - sh
+        - -c
+        - |
+          set -e
+          echo "1. Frontend page:"
+          wget -qO- http://{{ include "three-tier-app.frontendName" . }}:{{ .Values.frontend.port }}/ | grep -q "Three-Tier App on Kubernetes"
+          echo "   OK"
+          echo "2. Backend API reading from PostgreSQL:"
+          wget -qO- http://{{ include "three-tier-app.backendName" . }}:{{ .Values.backend.port }}/messages | tee /dev/stderr | grep -q "Hello from PostgreSQL"
+          echo
+          echo "   OK"
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          cpu: 100m
+          memory: 32Mi

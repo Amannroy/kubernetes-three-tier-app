@@ -1,0 +1,13 @@
+apiVersion: v2
+name: three-tier-app
+description: >-
+  A three-tier application on Kubernetes: an nginx frontend, a PostgREST
+  backend (REST API generated from PostgreSQL tables) and a PostgreSQL
+  database, with an Ingress and a NetworkPolicy. Uses public images only.
+type: application
+
+# Version of this chart. Increase it whenever the chart changes.
+version: 0.1.0
+
+# Version of the application as a whole (informational only).
+appVersion: "1.0.0"

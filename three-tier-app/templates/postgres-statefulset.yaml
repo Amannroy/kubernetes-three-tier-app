@@ -1,0 +1,104 @@
+{{- /*
+PostgreSQL database. A StatefulSet gives the pod a stable name and its own
+PersistentVolumeClaim (created from volumeClaimTemplates), so the data
+survives pod restarts.
+*/ -}}
+{{- $secretName := include "three-tier-app.secretName" . -}}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "three-tier-app.databaseName" . }}
+  labels:
+    {{- include "three-tier-app.labels" (dict "ctx" . "role" "database") | nindent 4 }}
+spec:
+  # Headless Service that gives the pod a stable DNS name (postgres-headless-service.yaml)
+  serviceName: {{ include "three-tier-app.databaseName" . }}-headless
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "three-tier-app.selectorLabels" (dict "ctx" . "role" "database") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "three-tier-app.labels" (dict "ctx" . "role" "database") | nindent 8 }}
+      annotations:
+        # Restart the pod if the setup SQL changes (it only runs on an empty volume)
+        checksum/init-sql: {{ include (print $.Template.BasePath "/postgres-configmap.yaml") . | sha256sum }}
+    spec:
+      containers:
+        - name: postgres
+          image: "{{ .Values.database.image.repository }}:{{ .Values.database.image.tag }}"
+          imagePullPolicy: {{ .Values.database.image.pullPolicy }}
+          ports:
+            - name: postgres
+              containerPort: {{ .Values.database.port }}
+              protocol: TCP
+          env:
+            # Credentials come from the Secret, never from plain values
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: database
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: username
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: password
+            # Keep the database files in a sub-folder of the volume
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          # Ready = PostgreSQL accepts TCP connections. During first-time setup
+          # the server listens only on a local socket, so it is not "ready" yet.
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - pg_isready -h 127.0.0.1 -p {{ .Values.database.port }} -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          # Alive = PostgreSQL answers at all. Generous timings so a slow
+          # first-time setup is not mistaken for a hang.
+          livenessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - pg_isready -h 127.0.0.1 -p {{ .Values.database.port }} -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.database.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: init-sql
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+      volumes:
+        - name: init-sql
+          configMap:
+            name: {{ include "three-tier-app.databaseName" . }}-init
+  # One PersistentVolumeClaim per database pod. No storageClassName is set,
+  # so Kubernetes uses the cluster's DEFAULT StorageClass.
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          {{- include "three-tier-app.selectorLabels" (dict "ctx" . "role" "database") | nindent 10 }}
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: {{ .Values.database.persistence.size }}

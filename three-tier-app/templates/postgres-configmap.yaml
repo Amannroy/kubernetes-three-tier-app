@@ -1,0 +1,32 @@
+{{- /*
+Setup SQL for PostgreSQL. The official postgres image runs every *.sql file in
+/docker-entrypoint-initdb.d ONCE, the first time it starts with an empty data
+volume. It creates the table that the backend (PostgREST) exposes as
+GET /messages, and a read-only role for anonymous API requests.
+*/ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "three-tier-app.databaseName" . }}-init
+  labels:
+    {{- include "three-tier-app.labels" (dict "ctx" . "role" "database") | nindent 4 }}
+data:
+  01-init.sql: |
+    -- Schema exposed by the REST API
+    CREATE SCHEMA IF NOT EXISTS {{ .Values.backend.apiSchema }};
+
+    CREATE TABLE {{ .Values.backend.apiSchema }}.messages (
+      id   serial PRIMARY KEY,
+      text text NOT NULL
+    );
+
+    INSERT INTO {{ .Values.backend.apiSchema }}.messages (text)
+    VALUES ('Hello from PostgreSQL! This message travelled: database -> backend (PostgREST) -> Ingress -> your browser.');
+
+    -- Read-only role used for requests without a login
+    CREATE ROLE {{ .Values.backend.anonRole }} NOLOGIN;
+    GRANT USAGE ON SCHEMA {{ .Values.backend.apiSchema }} TO {{ .Values.backend.anonRole }};
+    GRANT SELECT ON {{ .Values.backend.apiSchema }}.messages TO {{ .Values.backend.anonRole }};
+
+    -- Allow the login user (used by PostgREST) to switch to that role
+    GRANT {{ .Values.backend.anonRole }} TO {{ .Values.database.username | quote }};
